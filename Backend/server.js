@@ -1,3 +1,4 @@
+
 import express from "express";
 import mongoose from "mongoose";
 import dotenv from "dotenv";
@@ -14,20 +15,30 @@ dotenv.config();
 const app = express();
 const server = http.createServer(app);
 
-app.use(express.json());
-app.use(cookieParser());
+// Allow both local and deployed frontend
+const allowedOrigins = [
+  "http://localhost:5173",
+  "https://doc-editor-pied.vercel.app",
+];
+
+// Express CORS
 app.use(
   cors({
-    origin: process.env.CLIENT_URL,
+    origin: allowedOrigins,
     credentials: true,
   })
 );
 
+app.use(express.json());
+app.use(cookieParser());
+
+// MongoDB connection
 mongoose
   .connect(process.env.MONGO_URI)
   .then(() => console.log("MongoDB connected"))
   .catch((err) => console.log("DB error:", err.message));
 
+// Routes
 app.get("/", (req, res) => {
   res.send("Backend running");
 });
@@ -35,10 +46,12 @@ app.get("/", (req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/documents", documentRoutes);
 
+// Socket.IO configuration
 const io = new Server(server, {
   cors: {
-    origin: process.env.CLIENT_URL,
+    origin: allowedOrigins,
     methods: ["GET", "POST", "PUT", "DELETE"],
+    credentials: true,
   },
 });
 
@@ -86,14 +99,19 @@ io.on("connection", (socket) => {
     const documentId = socket.documentId;
 
     if (documentId && activeUsersByDocument[documentId]) {
-      activeUsersByDocument[documentId] = activeUsersByDocument[documentId].filter(
-        (u) => u.socketId !== socket.id
-      );
+      activeUsersByDocument[documentId] =
+        activeUsersByDocument[documentId].filter(
+          (u) => u.socketId !== socket.id
+        );
 
       io.to(documentId).emit(
         "active-users",
         activeUsersByDocument[documentId].map((u) => u.userName)
       );
+
+      if (activeUsersByDocument[documentId].length === 0) {
+        delete activeUsersByDocument[documentId];
+      }
     }
 
     console.log("User disconnected:", socket.id);
